@@ -17,7 +17,11 @@ name = sys.argv[1]
 reqs = [d for d in BASE_DEPENDENCIES if re.match(r"[A-Za-z0-9_.-]+", d).group() == name]
 if len(reqs) != 1:
     sys.exit(f"{name}: expected one requirement in BASE_DEPENDENCIES, found {reqs}")
-if len(sys.argv) > 2 and sys.argv[2] == "--ref":
+if len(sys.argv) > 2 and sys.argv[2] == "--ref" and "@ file:" in reqs[0]:
+    # The nightly's local copy of upstream main (upstream_main.py).
+    import json
+    print(json.loads((Path(__file__).resolve().parents[2] / ".deps/upstream/refs.json").read_text())[name])
+elif len(sys.argv) > 2 and sys.argv[2] == "--ref":
     # The git revision to check out for header-only use: the pinned one, or the
     # release tag of the lowest version a version range allows.
     m = re.search(r"@\s*git\+\S+@([0-9a-f]{7,40})\s*$", reqs[0])
