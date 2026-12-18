@@ -46,13 +46,46 @@ env:
   GIT_CONFIG_VALUE_1: ""
 
 jobs:
+  # A nightly run of a commit this workflow has already tested on this branch,
+  # by a push or an earlier nightly (both tier B), tests nothing new: skip it.
+  # Every other trigger always runs, and so does a nightly whenever the runs API
+  # cannot be read. The lookup runs on every trigger so its log shows it works.
+  changed:
+    name: Changes since last run
+    if: github.repository_owner == 'michalsta'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=""
+          if wf=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id); then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?branch=$GITHUB_REF_NAME&status=completed&per_page=100" \
+              --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"' and (.event == "push" or .event == "schedule") and (.conclusion == "success" or .conclusion == "failure"))][0].head_sha // ""') || last=""
+          fi
+          echo "This commit: $GITHUB_SHA; last tested on $GITHUB_REF_NAME: ${last:-unknown}"
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            if [ -z "$last" ]; then
+              echo "::warning::Could not find the last tested commit; running the nightly anyway."
+            elif [ "$last" = "$GITHUB_SHA" ]; then
+              run=false
+              echo "Nothing changed since the last run: skipping the nightly." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # Which combinations run is decided in one place, in Python, where the
   # coverage argument is a readable table and is asserted rather than implied.
   # This job replaced a 6 x 6 x 2 cross-product with two dozen `exclude:` rules
   # duplicated across two near-identical jobs.
   select:
     name: Select CI tier
-    if: github.repository_owner == 'michalsta'
+    needs: changed
+    if: github.repository_owner == 'michalsta' && needs.changed.outputs.run == 'true'
     runs-on: ubuntu-latest
     outputs:
       tier: ${{ steps.pick.outputs.tier }}
